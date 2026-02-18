@@ -3,7 +3,7 @@
   MIT License
 
   lcomplex - Copyright (c) 2018 Luiz Henrique de Figueiredo.
-                       (c) 2025 Kritzel Kratzel for OneLuaPro.
+                       (c) 2025-2026 Kritzel Kratzel for OneLuaPro.
 
   Permission is hereby granted, free of charge, to any person obtaining a copy of
   this software and associated documentation files (the "Software"), to deal in 
@@ -38,40 +38,53 @@
   https://learn.microsoft.com/en-us/cpp/c-runtime-library/complex-math-support
 */
 
-#ifdef _MSC_VER
-#define _CRT_USE_C_COMPLEX_H
-#endif
 #include <complex.h>
-
 #include "lua.h"
 #include "lauxlib.h"
 
-#ifdef _MSC_VER
-#if LUA_FLOAT_TYPE == LUA_FLOAT_FLOAT		/* { single float */
-#define Complex		_Fcomplex
-#undef  l_mathop
-#define l_mathop(op)	op##f
-#define ZERO		0.0f
-#define ONE		1.0f
-#elif LUA_FLOAT_TYPE == LUA_FLOAT_LONGDOUBLE	/* }{ long double */
-#define Complex		_Lcomplex
-#undef  l_mathop
-#define l_mathop(op)	op##l
-#define ZERO		0.0l
-#define ONE		1.0l
-#elif LUA_FLOAT_TYPE == LUA_FLOAT_DOUBLE	/* }{ double */
-#define Complex		_Dcomplex
-#undef  l_mathop
-#define l_mathop(op)	op
-#define ZERO		0.0
-#define ONE		1.0
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
+  /* MSVC with limited complex support */
+  #if LUA_FLOAT_TYPE == LUA_FLOAT_FLOAT
+    #define Complex       _Fcomplex
+    #undef  l_mathop
+    #define l_mathop(op)  op##f
+    #define ZERO          0.0f
+    #define ONE           1.0f
+  #elif LUA_FLOAT_TYPE == LUA_FLOAT_LONGDOUBLE
+    #define Complex       _Lcomplex
+    #undef  l_mathop
+    #define l_mathop(op)  op##l
+    #define ZERO          0.0l
+    #define ONE           1.0l
+  #else /* double */
+    #define Complex       _Dcomplex
+    #undef  l_mathop
+    #define l_mathop(op)  op
+    #define ZERO          0.0
+    #define ONE           1.0
+  #endif
 #else
-#error "numeric float type not defined"
+  /* Standard C99 / IntelLLVM */
+  #define Complex         LUA_NUMBER complex
+  #if LUA_FLOAT_TYPE == LUA_FLOAT_FLOAT
+    #undef  l_mathop
+    #define l_mathop(op)  op##f
+    #define ZERO          0.0f
+    #define ONE           1.0f
+  #elif LUA_FLOAT_TYPE == LUA_FLOAT_LONGDOUBLE
+    #undef  l_mathop
+    #define l_mathop(op)  op##l
+    #define ZERO          0.0l
+    #define ONE           1.0l
+  #else /* double */
+    #undef  l_mathop
+    #define l_mathop(op)  op
+    #define ZERO          0.0
+    #define ONE           1.0
+  #endif
 #endif
-#define Double		LUA_NUMBER
-#else
-#define Complex		LUA_NUMBER complex
-#endif
+#define Double            LUA_NUMBER
+
 #define MYNAME		"complex"
 #define MYTYPE		MYNAME " number"
 #define MYVERSION	"l" MYNAME " 1.0"
@@ -79,7 +92,7 @@
 #define Z(i)		Pget(L,i)
 #define O(i)		luaL_optnumber(L,i,0)
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 #define radd(z,w)	(l_mathop(creal)(z)+l_mathop(creal)(w))
 #define iadd(z,w)	(l_mathop(cimag)(z)+l_mathop(cimag)(w))
 #define rsub(z,w)	(l_mathop(creal)(z)-l_mathop(creal)(w))
@@ -104,7 +117,7 @@
 static Complex Pget(lua_State *L, int i){
   switch (lua_type(L,i)){
   case LUA_TNUMBER:
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
     Complex cnum;
     cnum._Val[0] = luaL_checknumber(L,i);
     cnum._Val[1] = ZERO;
@@ -119,7 +132,7 @@ static Complex Pget(lua_State *L, int i){
   }
 }
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 static int Pnew(lua_State *L, Double re, Double im){
   Complex *p = lua_newuserdata(L,sizeof(Complex));
   luaL_setmetatable(L,MYTYPE);
@@ -127,6 +140,14 @@ static int Pnew(lua_State *L, Double re, Double im){
   p->_Val[1] = im;
   return 1;
 }
+#else
+static int Pnew(lua_State *L, Complex z){
+  Complex *p=lua_newuserdata(L,sizeof(Complex));
+  luaL_setmetatable(L,MYTYPE);
+  *p=z;
+  return 1;
+}
+#endif
 
 static int Lcmplx(lua_State *L){
   // Extension to original lcomplex.c
@@ -152,19 +173,15 @@ static int Lcmplx(lua_State *L){
     // bailing out
     return luaL_error(L,"Wrong number of arguments.");
   }
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
   return Pnew(L, re, im);
-}
 #else
-static int Pnew(lua_State *L, Complex z){
-  Complex *p=lua_newuserdata(L,sizeof(Complex));
-  luaL_setmetatable(L,MYTYPE);
-  *p=z;
-  return 1;
-}
+  return Pnew(L, CMPLX(re, im));
 #endif
+}
 
 static int Leq(lua_State *L){			/** __eq(z,w) */
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
   lua_pushboolean(L,l_mathop(creal)(Z(1))==l_mathop(creal)(Z(2)) &&
 		  l_mathop(cimag)(Z(1))==l_mathop(cimag)(Z(2)));
 #else
@@ -195,7 +212,7 @@ static int Ltostring(lua_State *L){		/** tostring(z) */
   return 1;
 }
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 #define A(f,re,im)	static int L##f(lua_State *L) { return Pnew(L,re,im); }
 #define B(f)	A(f,l_mathop(r##f)(Z(1),Z(2)),l_mathop(i##f)(Z(1),Z(2)))
 #define F(f)	A(f,l_mathop(creal)(l_mathop(c##f)(Z(1))),l_mathop(cimag)(l_mathop(c##f)(Z(1))))
@@ -208,7 +225,7 @@ static int Ltostring(lua_State *L){		/** tostring(z) */
 #endif
 #define G(f)	static int L##f(lua_State *L) { lua_pushnumber(L,l_mathop(c##f)(Z(1))); return 1; }
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 A(new,O(1),O(2))	/** new(x,y) */
 #else
 A(new,O(1)+O(2)*I)	/** new(x,y) */
@@ -217,7 +234,7 @@ B(add)			/** __add(z,w) */
 B(div)			/** __div(z,w) */
 B(mul)			/** __mul(z,w) */
 B(sub)			/** __sub(z,w) */
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 H(neg)			/** __unm(z) */
 #else
 F(neg)			/** __unm(z) */
@@ -236,7 +253,7 @@ F(cosh)			/** cosh(z) */
 F(exp)			/** exp(z) */
 G(imag)			/** imag(z) */
 F(log)			/** log(z) */
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 J(pow)			/** pow(z,w) */
 #else
 B(pow)			/** pow(z,w) */
@@ -294,7 +311,7 @@ LUALIB_API int luaopen_lcomplex(lua_State *L){
   lua_pushvalue(L,-2);
   lua_settable(L,-3);
   lua_pushliteral(L,"I");			/** I */
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
   Pnew(L,ZERO,ONE);
 #else
   Pnew(L,I);

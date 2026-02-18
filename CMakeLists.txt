@@ -94,9 +94,14 @@ add_library(lcomplex SHARED)
 target_include_directories(lcomplex PRIVATE ${LIBLUA_INCLUDEDIR})
 # setup platform-specific sources, compile and linker options
 if(WIN32 AND NOT MinGW)
-  add_definitions(-DLUA_BUILD_AS_DLL -DLUA_LIB)
-  target_compile_options(lcomplex PRIVATE /D_WINDLL /D_WIN32 /D_CRT_SECURE_NO_WARNINGS)
-  target_link_options(lcomplex PRIVATE /LIBPATH:${LIBLUA_LIBDIR} liblua.lib)
+  target_compile_definitions(lcomplex PRIVATE LUA_BUILD_AS_DLL LUA_LIB
+    _WINDLL _CRT_SECURE_NO_WARNINGS)
+  # Append compiler option /Qcomplex-arithmetic:full for IntelLLVM
+  if(CMAKE_C_COMPILER_ID MATCHES "IntelLLVM")
+    target_compile_options(lcomplex PRIVATE -fcomplex-arithmetic=full)
+  endif()
+  target_link_directories(lcomplex PRIVATE ${LIBLUA_LIBDIR})
+  target_link_libraries(lcomplex PRIVATE liblua.lib)
 else()
   message(FATAL_ERROR "Not yet fully implemented.")
 endif()

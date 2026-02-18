@@ -4,6 +4,7 @@ local sqrt = c.sqrt
 local i = c.I
 local real = c.real
 local imag = c.imag
+local abs = c.abs
 
 print("Getting library version ...")
 print(c._VERSION)
@@ -52,8 +53,11 @@ print("Done\n")
 
 print("Testing complex exponentiation i^i = e^(-pi/2) ...")
 -- https://www.wolframalpha.com/input/?i=i%5Ei
-print("i^i = "..tostring(i^i))
-assert((i^i) == cmplx(math.exp(-math.pi/2)))
+local eps = 2.22e-16	-- a.k.a. DBL_EPSILON
+print("i^i  = "..tostring(i^i))
+local diff = abs((i^i) - cmplx(math.exp(-math.pi/2)))
+print("Diff = "..tostring(diff))
+assert(diff < eps)
 print("Done\n")
 
 print("Testing complex negation -z1 = -3-4i ...")
