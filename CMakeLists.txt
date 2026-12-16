@@ -108,10 +108,6 @@ target_include_directories(lcomplex PRIVATE ${LIBLUA_INCLUDEDIR})
 if(WIN32 AND NOT MinGW)
   target_compile_definitions(lcomplex PRIVATE LUA_BUILD_AS_DLL LUA_LIB
     _WINDLL _CRT_SECURE_NO_WARNINGS)
-  # Append compiler option /Qcomplex-arithmetic:full for IntelLLVM
-  if(CMAKE_C_COMPILER_ID MATCHES "IntelLLVM")
-    target_compile_options(lcomplex PRIVATE -fcomplex-arithmetic=full)
-  endif()
   target_link_directories(lcomplex PRIVATE ${LIBLUA_LIBDIR})
   target_link_libraries(lcomplex PRIVATE liblua.lib)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -128,6 +124,26 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_libraries(lcomplex PRIVATE m)
 else()
   message(FATAL_ERROR "Only Windows and Linux are supported.")
+endif()
+# Floating-point model, set here and not taken from the flags passed in
+# (target options come after CMAKE_C_FLAGS on the command line): precise,
+# and no contraction of a*b+c into an FMA, so that '*' and '/' give the
+# same bits as numlu on every compiler and processor. The source adds
+# pragmas and stops on fast-math.
+# icx warns that the contraction switch overrides the one implied by
+# precise; that is intended, so the warning is switched off.
+if(CMAKE_C_COMPILER_ID MATCHES "IntelLLVM")
+  if(WIN32)
+    target_compile_options(lcomplex PRIVATE
+      /fp:precise /Qfma- -Wno-overriding-option)
+  else()
+    target_compile_options(lcomplex PRIVATE
+      -ffp-model=precise -ffp-contract=off -Wno-overriding-option)
+  endif()
+elseif(MSVC)
+  target_compile_options(lcomplex PRIVATE /fp:precise)
+else()
+  target_compile_options(lcomplex PRIVATE -ffp-contract=off)
 endif()
 # plattform-independend sources
 target_sources(lcomplex PRIVATE src/lcomplex.c)

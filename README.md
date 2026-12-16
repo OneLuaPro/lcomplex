@@ -71,6 +71,41 @@ print(tostring(c.cosh(z0)))
 -- -3.7245455049153+0.51182256998738i
 ```
 
+## Arithmetic and Special Values
+
+`*` and `/` are computed with written-out formulas on every compiler, not
+with the C99 operators on complex types, whose routine depends on the
+compiler and its switches. Every operation is rounded on its own; the
+build switches off contraction to FMA and stops on fast-math. This gives
+the same bits as the complex kernels of numlu.
+
+- Multiplication: `(a+bi)(c+di) = (ac-bd) + (ad+bc)i`
+- Division by Smith's method: if `|c| >= |d|`, then `r = d/c`,
+  `n = c + d*r` and the result is `(a + b*r)/n + ((b - a*r)/n)i`,
+  otherwise `r = c/d`, `n = c*r + d` and the result is
+  `(a*r + b)/n + ((b*r - a)/n)i`
+- `abs(z)` is `hypot(real(z), imag(z))`
+- A real number acts as `x + 0i` in the same formulas.
+
+Inf and NaN are not post-processed after C99 annex G, so results can
+differ there from C99 and NumPy: `(1+0i)/(0+0i)` gives `nan+nan i`,
+`(1+0i) * math.huge` gives `inf+nan i`. Near the largest double or the
+subnormals Smith's method can overflow or underflow, as in NumPy.
+
+## Use with Other Types
+
+If an operand of `+`, `-`, `*`, `/`, `^` or `==` is neither a number nor a
+complex number but a table or userdata with the same metamethod, lcomplex
+calls that metamethod with both operands in their original order. So
+`z * A` works for an array `A` of another module (e.g. numlu) that knows
+complex scalars. A complex number is never equal to a foreign value.
+
+## Use with Lanes
+
+Complex numbers can be passed between lanes and through lindas; they are
+copied (`__lanesclone`). Load the module with `lanes.require "lcomplex"` or
+list it in `required` of the lane generator.
+
 ## License
 
 See https://github.com/OneLuaPro/lcomplex/blob/master/LICENSE.

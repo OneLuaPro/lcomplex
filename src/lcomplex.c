@@ -39,8 +39,28 @@
 */
 
 #include <complex.h>
+#include <math.h>
+#include <string.h>
 #include "lua.h"
 #include "lauxlib.h"
+
+/*
+  Floating-point safeguards: '*' and '/' must give the same bits as numlu's
+  own kernels, so no contraction of a*b+c into an FMA and no fast-math.
+  The CMake code sets the floating-point model itself; this is the second
+  line of defense. clang and icx (which also defines _MSC_VER on Windows)
+  first, then MSVC; gcc knows neither pragma and does not contract under
+  -std=c11.
+*/
+#if defined(__clang__)
+  #pragma STDC FP_CONTRACT OFF
+#elif defined(_MSC_VER)
+  #pragma fp_contract(off)
+#endif
+#if defined(__FAST_MATH__) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__)
+  #error "lcomplex must not be compiled with fast-math or finite-math-only"
+#endif
 
 #if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
   /* MSVC with limited complex support */
@@ -91,7 +111,7 @@
 
 #define MYNAME		"complex"
 #define MYTYPE		MYNAME " number"
-#define MYVERSION	"l" MYNAME " 1.0"
+#define MYVERSION	"l" MYNAME " 1.2.0"
 
 #define Z(i)		Pget(L,i)
 #define O(i)		luaL_optnumber(L,i,0)
@@ -101,20 +121,12 @@
 #define iadd(z,w)	(l_mathop(cimag)(z)+l_mathop(cimag)(w))
 #define rsub(z,w)	(l_mathop(creal)(z)-l_mathop(creal)(w))
 #define isub(z,w)	(l_mathop(cimag)(z)-l_mathop(cimag)(w))
-#define rmul(z,w)	(l_mathop(creal)(z)*l_mathop(creal)(w)-l_mathop(cimag)(z)*l_mathop(cimag)(w))
-#define imul(z,w)	(l_mathop(creal)(z)*l_mathop(cimag)(w)+l_mathop(cimag)(z)*l_mathop(creal)(w))
 #define rneg(z)		(-(l_mathop(creal)(z)))
 #define ineg(z)		(-(l_mathop(cimag)(z)))
-#define rdiv(z,w)	((l_mathop(creal)(z)*l_mathop(creal)(w)+l_mathop(cimag)(z)*l_mathop(cimag)(w))/ \
-			 (l_mathop(creal)(w)*l_mathop(creal)(w)+l_mathop(cimag)(w)*l_mathop(cimag)(w)))
-#define idiv(z,w)	((l_mathop(cimag)(z)*l_mathop(creal)(w)-l_mathop(creal)(z)*l_mathop(cimag)(w))/ \
-			 (l_mathop(creal)(w)*l_mathop(creal)(w)+l_mathop(cimag)(w)*l_mathop(cimag)(w)))
 #else
 #define cadd(z,w)	((z)+(w))
 #define csub(z,w)	((z)-(w))
 #define cneg(z)		(-(z))
-#define cmul(z,w)	((z)*(w))
-#define cdiv(z,w)	((z)/(w))
 #endif
 #define cconj		l_mathop(conj)
 
@@ -131,6 +143,7 @@ static Complex Pget(lua_State *L, int i){
 #endif
   case LUA_TSTRING:
     luaL_error(L,"Argument cannot be a string.");
+    /* FALLTHROUGH - luaL_error does not return */
   default:
     return *((Complex*)luaL_checkudata(L,i,MYTYPE));
   }
@@ -152,6 +165,91 @@ static int Pnew(lua_State *L, Complex z){
   return 1;
 }
 #endif
+
+/* new value from real and imaginary part, the same in all branches
+   (C11 6.2.5: a complex type is laid out like an array of two reals) */
+static int Pset(lua_State *L, Double re, Double im){
+  Double *p = lua_newuserdata(L,sizeof(Complex));
+  luaL_setmetatable(L,MYTYPE);
+  p[0] = re;
+  p[1] = im;
+  return 1;
+}
+
+/*
+  Delegation: if an operand of a binary metamethod is neither a number, a
+  string nor a complex number (e.g. a numlu array in 'z * A'), call that
+  operand's own metamethod with both operands in their original order.
+  Returns 1 with the result on the stack, or 0 if nothing was delegated.
+*/
+static int Pdelegate(lua_State *L, const char *event){
+  int i;
+  for (i = 1; i <= 2; i++){
+    int t = lua_type(L,i);
+    if ((t == LUA_TTABLE || t == LUA_TUSERDATA) &&
+        luaL_testudata(L,i,MYTYPE) == NULL &&
+        luaL_getmetafield(L,i,event) != LUA_TNIL){
+      lua_pushvalue(L,1);
+      lua_pushvalue(L,2);
+      lua_call(L,2,1);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/*
+  '*' and '/' with the same written-out formulas as numlu, every operation
+  rounded on its own (no C99 operators on complex types, whose routine
+  depends on the compiler and its switches):
+  (a+bi)(c+di) = (ac-bd) + (ad+bc)i; division by Smith's method.
+  Inf and NaN are not post-processed after C99 annex G.
+*/
+static int Lmul(lua_State *L){			/** __mul(z,w) */
+  Complex z, w;
+  Double a, b, c, d;
+  if (Pdelegate(L,"__mul")) return 1;
+  z = Z(1); w = Z(2);
+  a = l_mathop(creal)(z); b = l_mathop(cimag)(z);
+  c = l_mathop(creal)(w); d = l_mathop(cimag)(w);
+  return Pset(L, a*c - b*d, a*d + b*c);
+}
+
+static int Ldiv(lua_State *L){			/** __div(z,w) */
+  Complex z, w;
+  Double a, b, c, d, r, n;
+  if (Pdelegate(L,"__div")) return 1;
+  z = Z(1); w = Z(2);
+  a = l_mathop(creal)(z); b = l_mathop(cimag)(z);
+  c = l_mathop(creal)(w); d = l_mathop(cimag)(w);
+  if (l_mathop(fabs)(c) >= l_mathop(fabs)(d)){
+    r = d / c;
+    n = c + d*r;
+    return Pset(L, (a + b*r) / n, (b - a*r) / n);
+  }
+  else{
+    r = c / d;
+    n = c*r + d;
+    return Pset(L, (a*r + b) / n, (b*r - a) / n);
+  }
+}
+
+static int Labs(lua_State *L){			/** abs(z) */
+  Complex z = Z(1);
+  lua_pushnumber(L,l_mathop(hypot)(l_mathop(creal)(z),l_mathop(cimag)(z)));
+  return 1;
+}
+
+/* lanes: copy a value into another Lua state (clonable full userdata) */
+static int Llanesclone(lua_State *L){		/** __lanesclone(dest,src,size) */
+  void *dst = lua_touserdata(L,1);
+  const void *src = lua_touserdata(L,2);
+  luaL_argcheck(L, dst != NULL && src != NULL, 1, "userdata expected");
+  luaL_argcheck(L, luaL_checkinteger(L,3) == (lua_Integer)sizeof(Complex), 3,
+                "wrong size");
+  memcpy(dst,src,sizeof(Complex));
+  return 0;
+}
 
 static int Lcmplx(lua_State *L){
   // Extension to original lcomplex.c
@@ -185,6 +283,16 @@ static int Lcmplx(lua_State *L){
 }
 
 static int Leq(lua_State *L){			/** __eq(z,w) */
+  /* Lua calls __eq only for two userdata (or two tables): delegate to the
+     other operand, else a complex number never equals a foreign value */
+  if (Pdelegate(L,"__eq")){
+    lua_pushboolean(L,lua_toboolean(L,-1));
+    return 1;
+  }
+  if (luaL_testudata(L,1,MYTYPE) == NULL || luaL_testudata(L,2,MYTYPE) == NULL){
+    lua_pushboolean(L,0);
+    return 1;
+  }
 #if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
   lua_pushboolean(L,l_mathop(creal)(Z(1))==l_mathop(creal)(Z(2)) &&
 		  l_mathop(cimag)(Z(1))==l_mathop(cimag)(Z(2)));
@@ -218,13 +326,20 @@ static int Ltostring(lua_State *L){		/** tostring(z) */
 
 #if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 #define A(f,re,im)	static int L##f(lua_State *L) { return Pnew(L,re,im); }
-#define B(f)	A(f,l_mathop(r##f)(Z(1),Z(2)),l_mathop(i##f)(Z(1),Z(2)))
+#define B(f)	static int L##f(lua_State *L) { \
+  if (Pdelegate(L,"__" #f)) return 1; \
+  return Pnew(L,l_mathop(r##f)(Z(1),Z(2)),l_mathop(i##f)(Z(1),Z(2))); }
 #define F(f)	A(f,l_mathop(creal)(l_mathop(c##f)(Z(1))),l_mathop(cimag)(l_mathop(c##f)(Z(1))))
 #define H(f)	A(f,l_mathop(r##f)(Z(1)),l_mathop(i##f)(Z(1)))
-#define J(f)	A(f,l_mathop(creal)(l_mathop(c##f)(Z(1),Z(2))),l_mathop(cimag)(l_mathop(c##f)(Z(1),Z(2))))
+#define J(f)	static int L##f(lua_State *L) { \
+  if (Pdelegate(L,"__" #f)) return 1; \
+  return Pnew(L,l_mathop(creal)(l_mathop(c##f)(Z(1),Z(2))), \
+              l_mathop(cimag)(l_mathop(c##f)(Z(1),Z(2)))); }
 #else
 #define A(f,e)	static int L##f(lua_State *L) { return Pnew(L,e); }
-#define B(f)	A(f,l_mathop(c##f)(Z(1),Z(2)))
+#define B(f)	static int L##f(lua_State *L) { \
+  if (Pdelegate(L,"__" #f)) return 1; \
+  return Pnew(L,l_mathop(c##f)(Z(1),Z(2))); }
 #define F(f)	A(f,l_mathop(c##f)(Z(1)))
 #endif
 #define G(f)	static int L##f(lua_State *L) { lua_pushnumber(L,l_mathop(c##f)(Z(1))); return 1; }
@@ -235,15 +350,12 @@ A(new,O(1),O(2))	/** new(x,y) */
 A(new,O(1)+O(2)*I)	/** new(x,y) */
 #endif
 B(add)			/** __add(z,w) */
-B(div)			/** __div(z,w) */
-B(mul)			/** __mul(z,w) */
 B(sub)			/** __sub(z,w) */
 #if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 H(neg)			/** __unm(z) */
 #else
 F(neg)			/** __unm(z) */
 #endif
-G(abs)			/** abs(z) */
 F(acos)			/** acos(z) */
 F(acosh)		/** acosh(z) */
 G(arg)			/** arg(z) */
@@ -274,6 +386,7 @@ static const luaL_Reg R[] = {
   { "__add",	Ladd	},
   { "__div",	Ldiv	},
   { "__eq",	Leq	},
+  { "__lanesclone", Llanesclone },
   { "__mul",	Lmul	},
   { "__sub",	Lsub	},
   { "__unm",	Lneg	},
