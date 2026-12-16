@@ -65,6 +65,10 @@
   #endif
 #else
   /* Standard C99 / IntelLLVM */
+  #if !defined(CMPLX) && defined(__clang__)
+    /* glibc defines CMPLX only for gcc >= 4.7, not for clang on Linux */
+    #define CMPLX(x,y)    __builtin_complex((double)(x),(double)(y))
+  #endif
   #define Complex         LUA_NUMBER complex
   #if LUA_FLOAT_TYPE == LUA_FLOAT_FLOAT
     #undef  l_mathop

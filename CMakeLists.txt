@@ -14,6 +14,15 @@
 # cmake --install . --config Release
 # 
 # Available architectures (-A ...) are: Win32, x64, ARM, ARM64
+#
+# Basic instructions for out-of-source build on Linux (gcc or clang)
+# ------------------------------------------------------------------
+# Needs Lua from OneLuaPro/lua built for Linux. The module goes to
+# <lua-prefix>/lib/lua/X.Y as lcomplex.so.
+# mkdir build && cd build
+# cmake .. -DCMAKE_BUILD_TYPE=Release -DLUA_HINTS=<lua-prefix>
+# cmake --build . [--verbose]
+# cmake --install .
 
 # ------------------------------------------------------------------------------
 # General definitions
@@ -62,6 +71,9 @@ string(TOUPPER ${CMAKE_BUILD_TYPE} CMAKE_BUILD_TYPE_UC)
 
 # ------------------------------------------------------------------------------
 # Setup GNU-alike installatin directories
+# Always "lib", also where GNUInstallDirs would choose "lib64" (some Linux
+# distributions): Lua searches C modules in <prefix>/lib/lua/X.Y
+set(CMAKE_INSTALL_LIBDIR "lib" CACHE PATH "Object code libraries (lib)")
 include (GNUInstallDirs)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR})
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR})
@@ -102,13 +114,29 @@ if(WIN32 AND NOT MinGW)
   endif()
   target_link_directories(lcomplex PRIVATE ${LIBLUA_LIBDIR})
   target_link_libraries(lcomplex PRIVATE liblua.lib)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Strict C11 (-std=c11, not gnu11): no GNU extensions, and gcc does not
+  # contract a*b+c into an FMA
+  set_target_properties(lcomplex PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF
+    PREFIX ""				# module name: lcomplex.so
+  )
+  # No liblua to link: the Lua API comes from the interpreter, which exports
+  # its symbols (-Wl,-E). Only libm for the complex functions.
+  target_link_libraries(lcomplex PRIVATE m)
 else()
-  message(FATAL_ERROR "Not yet fully implemented.")
+  message(FATAL_ERROR "Only Windows and Linux are supported.")
 endif()
 # plattform-independend sources
 target_sources(lcomplex PRIVATE src/lcomplex.c)
 # Install
-install(TARGETS lcomplex RUNTIME DESTINATION ${INSTALL_TOP_CDIR})
+# (RUNTIME: the DLL on Windows, LIBRARY: the .so on Linux)
+install(TARGETS lcomplex
+  RUNTIME DESTINATION ${INSTALL_TOP_CDIR}
+  LIBRARY DESTINATION ${INSTALL_TOP_CDIR}
+)
 
 # ------------------------------------------------------------------------------
 # Install docs
