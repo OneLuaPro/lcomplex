@@ -111,7 +111,7 @@
 
 #define MYNAME		"complex"
 #define MYTYPE		MYNAME " number"
-#define MYVERSION	"l" MYNAME " 1.2.0"
+#define MYVERSION	"l" MYNAME " 1.2.1"
 
 #define Z(i)		Pget(L,i)
 #define O(i)		luaL_optnumber(L,i,0)
@@ -344,11 +344,11 @@ static int Ltostring(lua_State *L){		/** tostring(z) */
 #endif
 #define G(f)	static int L##f(lua_State *L) { lua_pushnumber(L,l_mathop(c##f)(Z(1))); return 1; }
 
-#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
-A(new,O(1),O(2))	/** new(x,y) */
-#else
-A(new,O(1)+O(2)*I)	/** new(x,y) */
-#endif
+static int Lnew(lua_State *L){			/** new(x,y) */
+  /* set both parts directly: x + y*I adds y*0 to x, so new(1,inf) gave
+     NaN+inf i and new(-0.0,0) gave +0 as real part */
+  return Pset(L,O(1),O(2));
+}
 B(add)			/** __add(z,w) */
 B(sub)			/** __sub(z,w) */
 #if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)

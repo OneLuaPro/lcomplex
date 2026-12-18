@@ -14,6 +14,8 @@ local z2 = c.new(2,3)	-- inits to (2+3i)
 
 As an extension to the original `lcomplex` module, the function `cmplx()` is introduced, which mimics the corresponding, classical Fortran function with the same name and behaves essentially in the same way as `new()`.
 
+Both functions take the real and imaginary part over unchanged, including `inf`, `NaN` and signed zeros (`new()` up to version 1.2.0 computed `x + y*I`, so `new(1, math.huge)` gave `NaN+inf i`).
+
 ```lua
 local c = require("lcomplex")
 local cmplx = c.cmplx

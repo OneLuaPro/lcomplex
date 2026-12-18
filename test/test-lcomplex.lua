@@ -140,6 +140,27 @@ do
 end
 print("Done\n")
 
+print("Testing new() and cmplx() with inf, NaN and signed zero ...")
+-- both parts are taken over unchanged (new() up to 1.2.0 computed x + y*I)
+do
+  local inf, nan = math.huge, 0/0
+  local cases = {
+    {1, inf}, {inf, 1}, {-inf, -inf}, {inf, -inf},
+    {nan, 1}, {1, nan}, {nan, nan},
+    {-0.0, 0.0}, {0.0, -0.0}, {-0.0, -0.0}, {-0.0, inf},
+  }
+  for _, t in ipairs(cases) do
+    for _, f in ipairs{c.new, cmplx} do
+      local z = f(t[1], t[2])
+      assert(same(real(z), t[1]) and same(imag(z), t[2]),
+             string.format("(%g, %g)", t[1], t[2]))
+    end
+  end
+  assert(same(real(c.new(-0.0)), -0.0) and same(imag(c.new(-0.0)), 0.0))
+  assert(same(real(c.new()), 0.0) and same(imag(c.new()), 0.0))
+end
+print("Done\n")
+
 print("Testing delegation to the other operand ('z * A') ...")
 do
   local mt = {}
