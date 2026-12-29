@@ -58,7 +58,7 @@ endif()
 # ------------------------------------------------------------------------------
 # Project definition. The version number also appears in lcomplex._VERSION and in
 # lcomplex.html.
-project(lcomplex VERSION 1.2.1 LANGUAGES C)
+project(lcomplex VERSION 1.2.2 LANGUAGES C)
 
 # ------------------------------------------------------------------------------
 # Other settings

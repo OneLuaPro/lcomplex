@@ -85,10 +85,6 @@
   #endif
 #else
   /* Standard C99 / IntelLLVM */
-  #if !defined(CMPLX) && defined(__clang__)
-    /* glibc defines CMPLX only for gcc >= 4.7, not for clang on Linux */
-    #define CMPLX(x,y)    __builtin_complex((double)(x),(double)(y))
-  #endif
   #define Complex         LUA_NUMBER complex
   #if LUA_FLOAT_TYPE == LUA_FLOAT_FLOAT
     #undef  l_mathop
@@ -111,7 +107,7 @@
 
 #define MYNAME		"complex"
 #define MYTYPE		MYNAME " number"
-/* LCOMPLEX_VERSION is a number without quotes, for example 1.2.1 */
+/* LCOMPLEX_VERSION is a number without quotes, for example 1.2.2 */
 #ifndef LCOMPLEX_VERSION
   #error "LCOMPLEX_VERSION is set by CMakeLists.txt"
 #endif
@@ -129,12 +125,14 @@
 #define isub(z,w)	(l_mathop(cimag)(z)-l_mathop(cimag)(w))
 #define rneg(z)		(-(l_mathop(creal)(z)))
 #define ineg(z)		(-(l_mathop(cimag)(z)))
+#define rconj(z)	(l_mathop(creal)(z))
+#define iconj(z)	ineg(z)
 #else
 #define cadd(z,w)	((z)+(w))
 #define csub(z,w)	((z)-(w))
 #define cneg(z)		(-(z))
+#define cconj(z)	(l_mathop(conj)(z))
 #endif
-#define cconj		l_mathop(conj)
 
 static Complex Pget(lua_State *L, int i){
   switch (lua_type(L,i)){
@@ -281,11 +279,7 @@ static int Lcmplx(lua_State *L){
     // bailing out
     return luaL_error(L,"Wrong number of arguments.");
   }
-#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
-  return Pnew(L, re, im);
-#else
-  return Pnew(L, CMPLX(re, im));
-#endif
+  return Pset(L, re, im);
 }
 
 static int Leq(lua_State *L){			/** __eq(z,w) */
@@ -308,12 +302,18 @@ static int Leq(lua_State *L){			/** __eq(z,w) */
   return 1;
 }
 
+/* NaN always as "nan": the C library may write "-nan" or "-nan(ind)" */
+static void Pushpart(lua_State *L, LUA_NUMBER x){
+  if (x!=x) lua_pushliteral(L,"nan");
+  else lua_pushnumber(L,x);
+}
+
 static int Ltostring(lua_State *L){		/** tostring(z) */
   Complex z=Z(1);
   LUA_NUMBER x = l_mathop(creal)(z);
   LUA_NUMBER y = l_mathop(cimag)(z);
   lua_settop(L,0);
-  if (x!=0 || y==0) lua_pushnumber(L,x);
+  if (x!=0 || y==0) Pushpart(L,x);
   if (y!=0){
     if (y==1){
       if (x!=0) lua_pushliteral(L,"+");
@@ -321,8 +321,8 @@ static int Ltostring(lua_State *L){		/** tostring(z) */
     else if (y==-1)
       lua_pushliteral(L,"-");
     else{
-      if (y>0 && x!=0) lua_pushliteral(L,"+");
-      lua_pushnumber(L,y);
+      if (!(y<0) && x!=0) lua_pushliteral(L,"+");
+      Pushpart(L,y);
     }
     lua_pushliteral(L,"i");
   }
@@ -330,13 +330,15 @@ static int Ltostring(lua_State *L){		/** tostring(z) */
   return 1;
 }
 
+/* B and H use the macros above, F, G and J functions of the C library, whose
+   names end in f or l when Lua's numbers are float or long double */
 #if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 #define A(f,re,im)	static int L##f(lua_State *L) { return Pnew(L,re,im); }
 #define B(f)	static int L##f(lua_State *L) { \
   if (Pdelegate(L,"__" #f)) return 1; \
-  return Pnew(L,l_mathop(r##f)(Z(1),Z(2)),l_mathop(i##f)(Z(1),Z(2))); }
+  return Pnew(L,r##f(Z(1),Z(2)),i##f(Z(1),Z(2))); }
 #define F(f)	A(f,l_mathop(creal)(l_mathop(c##f)(Z(1))),l_mathop(cimag)(l_mathop(c##f)(Z(1))))
-#define H(f)	A(f,l_mathop(r##f)(Z(1)),l_mathop(i##f)(Z(1)))
+#define H(f)	A(f,r##f(Z(1)),i##f(Z(1)))
 #define J(f)	static int L##f(lua_State *L) { \
   if (Pdelegate(L,"__" #f)) return 1; \
   return Pnew(L,l_mathop(creal)(l_mathop(c##f)(Z(1),Z(2))), \
@@ -345,8 +347,12 @@ static int Ltostring(lua_State *L){		/** tostring(z) */
 #define A(f,e)	static int L##f(lua_State *L) { return Pnew(L,e); }
 #define B(f)	static int L##f(lua_State *L) { \
   if (Pdelegate(L,"__" #f)) return 1; \
-  return Pnew(L,l_mathop(c##f)(Z(1),Z(2))); }
+  return Pnew(L,c##f(Z(1),Z(2))); }
 #define F(f)	A(f,l_mathop(c##f)(Z(1)))
+#define H(f)	A(f,c##f(Z(1)))
+#define J(f)	static int L##f(lua_State *L) { \
+  if (Pdelegate(L,"__" #f)) return 1; \
+  return Pnew(L,l_mathop(c##f)(Z(1),Z(2))); }
 #endif
 #define G(f)	static int L##f(lua_State *L) { lua_pushnumber(L,l_mathop(c##f)(Z(1))); return 1; }
 
@@ -357,11 +363,7 @@ static int Lnew(lua_State *L){			/** new(x,y) */
 }
 B(add)			/** __add(z,w) */
 B(sub)			/** __sub(z,w) */
-#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 H(neg)			/** __unm(z) */
-#else
-F(neg)			/** __unm(z) */
-#endif
 F(acos)			/** acos(z) */
 F(acosh)		/** acosh(z) */
 G(arg)			/** arg(z) */
@@ -369,17 +371,13 @@ F(asin)			/** asin(z) */
 F(asinh)		/** asinh(z) */
 F(atan)			/** atan(z) */
 F(atanh)		/** atanh(z) */
-F(conj)			/** conj(z) */
+H(conj)			/** conj(z) */
 F(cos)			/** cos(z) */
 F(cosh)			/** cosh(z) */
 F(exp)			/** exp(z) */
 G(imag)			/** imag(z) */
 F(log)			/** log(z) */
-#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
 J(pow)			/** pow(z,w) */
-#else
-B(pow)			/** pow(z,w) */
-#endif
 F(proj)			/** proj(z) */
 G(real)			/** real(z) */
 F(sin)			/** sin(z) */
@@ -434,11 +432,7 @@ LUALIB_API int luaopen_lcomplex(lua_State *L){
   lua_pushvalue(L,-2);
   lua_settable(L,-3);
   lua_pushliteral(L,"I");			/** I */
-#if defined(_MSC_VER) && !defined(__INTEL_LLVM_COMPILER)
-  Pnew(L,ZERO,ONE);
-#else
-  Pnew(L,I);
-#endif
+  Pset(L,ZERO,ONE);
   lua_settable(L,-3);
   lua_pushliteral(L,"__pow");			/** __pow(z,w) */
   lua_pushliteral(L,"pow");

@@ -32,7 +32,7 @@ local e = 2 + 3 * complex.I     -- 2+3i
 
 Both functions take the real and the imaginary part over unchanged, including `inf`, `nan` and signed zeros. The expression with `I` calculates instead, so use `new` or `cmplx` for such values.
 
-A complex number is a userdata and never changes. Its parts have the precision of Lua's floats, normally `double`.
+A complex number is a userdata and never changes. Its parts have the precision of Lua's floats, normally `double`; the module can also be built for a Lua with `float` or `long double`.
 
 ## Operators
 
@@ -43,7 +43,7 @@ A complex number is a userdata and never changes. Its parts have the precision o
 | `z ^ w`           | power, the same as `pow(z, w)`                      |
 | `-z`              | negation                                            |
 | `z == w`          | `true` if both parts are equal                      |
-| `tostring(z)`     | text such as `3.0+4.0i`; a part that is 0 is left out |
+| `tostring(z)`     | text such as `3.0+4.0i`; a part that is 0 is left out; NaN is always `nan`, e.g. `1.0+nani` |
 
 One of the two operands may be an ordinary number. Strings are not converted, they are an error.
 
@@ -95,7 +95,7 @@ print(string.format("%.6f", z:cosh():imag()))          --> 0.511823
 | Name          | Meaning                                                  |
 | ------------- | -------------------------------------------------------- |
 | `tostring(z)` | the text that Lua's `tostring(z)` returns                |
-| `_VERSION`    | name and version of the module, e.g. `lcomplex 1.2.1`    |
+| `_VERSION`    | name and version of the module, e.g. `lcomplex 1.2.2`    |
 
 The functions of this chapter, except `real`, `imag`, `abs` and `conj`, come from the C library of the compiler. The last digits, and the results of `pow` with the base 0, can therefore differ between Windows and Linux.
 

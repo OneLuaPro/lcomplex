@@ -161,6 +161,28 @@ do
 end
 print("Done\n")
 
+print("Testing tostring() ...")
+do
+  local inf, nan = math.huge, 0/0
+  local cases = {
+    {0, 0, "0.0"}, {2, 0, "2.0"}, {0, 1, "i"}, {0, -1, "-i"}, {0, 2, "2.0i"},
+    {1, 1, "1.0+i"}, {1, -1, "1.0-i"}, {3, 4, "3.0+4.0i"},
+    {3, -4, "3.0-4.0i"}, {1, inf, "1.0+infi"}, {1, -inf, "1.0-infi"},
+    -- NaN has no sign (up to 1.2.1 "1.0nani", "1.0-nani" or "nannani")
+    {1, nan, "1.0+nani"}, {1, -nan, "1.0+nani"}, {nan, 1, "nan+i"},
+    {nan, nan, "nan+nani"}, {-nan, 0, "nan"}, {0, -nan, "nani"},
+  }
+  for _, t in ipairs(cases) do
+    local s = tostring(cmplx(t[1], t[2]))
+    assert(s == t[3], s .. " instead of " .. t[3])
+  end
+end
+print("Done\n")
+
+print("Testing conj(3+4i) = 3-4i ...")
+assert(c.conj(z1) == cmplx(3, -4))
+print("Done\n")
+
 print("Testing delegation to the other operand ('z * A') ...")
 do
   local mt = {}
