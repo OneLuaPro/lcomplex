@@ -111,7 +111,13 @@
 
 #define MYNAME		"complex"
 #define MYTYPE		MYNAME " number"
-#define MYVERSION	"l" MYNAME " 1.2.1"
+/* LCOMPLEX_VERSION is a number without quotes, for example 1.2.1 */
+#ifndef LCOMPLEX_VERSION
+  #error "LCOMPLEX_VERSION is set by CMakeLists.txt"
+#endif
+#define STRING_(x)	#x
+#define STRING(x)	STRING_(x)
+#define MYVERSION	"l" MYNAME " " STRING(LCOMPLEX_VERSION)
 
 #define Z(i)		Pget(L,i)
 #define O(i)		luaL_optnumber(L,i,0)

@@ -56,8 +56,9 @@ if(NOT CMAKE_INSTALL_PREFIX)
 endif()
 
 # ------------------------------------------------------------------------------
-# Project defintion
-project(lcomplex LANGUAGES C)
+# Project definition. The version number also appears in lcomplex._VERSION and in
+# lcomplex.html.
+project(lcomplex VERSION 1.2.1 LANGUAGES C)
 
 # ------------------------------------------------------------------------------
 # Other settings
@@ -146,6 +147,8 @@ else()
   target_compile_options(lcomplex PRIVATE -ffp-contract=off)
 endif()
 # plattform-independend sources
+target_compile_definitions(lcomplex PRIVATE
+  LCOMPLEX_VERSION=${PROJECT_VERSION})
 target_sources(lcomplex PRIVATE src/lcomplex.c)
 # Install
 # (RUNTIME: the DLL on Windows, LIBRARY: the .so on Linux)
@@ -155,6 +158,29 @@ install(TARGETS lcomplex
 )
 
 # ------------------------------------------------------------------------------
-# Install docs
-install(DIRECTORY doc/ DESTINATION ${INSTALL_DOCDIR})	# "/" omits leading dir
+# Install docs: lcomplex.html, created from README.md, and the test script
 install(FILES test/test-lcomplex.lua DESTINATION ${INSTALL_DOCDIR})
+find_program(PANDOC_EXECUTABLE pandoc DOC "Path to pandoc executable")
+if(NOT PANDOC_EXECUTABLE)
+  if(WIN32)
+    message(FATAL_ERROR "Pandoc not found, it is needed to create lcomplex.html.")
+  endif()
+  message(STATUS "Pandoc not found, lcomplex.html is not created.")
+  return()
+endif()
+set(LCOMPLEX_HTML "${CMAKE_CURRENT_BINARY_DIR}/lcomplex.html")
+add_custom_command(
+  OUTPUT "${LCOMPLEX_HTML}"
+  COMMAND ${PANDOC_EXECUTABLE} README.md -f gfm -t html5 -s
+  --shift-heading-level-by=-1 --toc --toc-depth=2
+  --metadata lang=en "--metadata=date:Version ${PROJECT_VERSION}"
+  --embed-resources --css doc/lcomplex.css -o "${LCOMPLEX_HTML}"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
+  "${CMAKE_CURRENT_SOURCE_DIR}/doc/lcomplex.css"
+  "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  COMMENT "Converting README.md to lcomplex.html"
+  VERBATIM
+)
+add_custom_target(lcomplex_doc ALL DEPENDS "${LCOMPLEX_HTML}")
+install(FILES "${LCOMPLEX_HTML}" DESTINATION ${INSTALL_DOCDIR})
